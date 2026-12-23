@@ -157,7 +157,7 @@ def ass(c, W):
             w = c.get("fix", {}).get(w, w)
             if not w:
                 continue
-            if w.startswith("-") and o:
+            if w[0] in "-," and len(w) > 1 and o:
                 o[-1][2] += w
                 o[-1][1] = min(b, e) - s + off
                 continue
@@ -199,8 +199,9 @@ def build(cfg, only):
         for i, (s, e) in enumerate(c["segments"]):
             inp += ["-ss", str(round(s - S, 3)), "-t", str(round(e - s, 3)), "-i", f"src/{k}.mp4"]
             f += f"[{i}:v]setpts=PTS-STARTPTS[v{i}];[{i}:a]asetpts=PTS-STARTPTS,afade=t=in:d=0.03,afade=t=out:st={e - s - .05:.3f}:d=0.05[a{i}];"
+        cm, gm = c.get("cam", cam), c.get("game", game)
         f += "".join(f"[v{i}][a{i}]" for i in range(m)) + (
-            f"concat=n={m}:v=1:a=1[v][a];[v]split[x][y];[x]crop={cam},scale=1080:604:flags=bicubic[c];[y]crop={game},scale=1080:1210[g];"
+            f"concat=n={m}:v=1:a=1[v][a];[v]split[x][y];[x]crop={cm},scale=1080:604:flags=bicubic[c];[y]crop={gm},scale=1080:1210[g];"
             f"[c]pad=1080:710:0:0:0x15101f[p];[p][g]vstack,ass=src/{k}.ass,format=yuv420p[o];[a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[b]")
         run("ffmpeg", "-v", "error", "-y", "-filter_threads", "2", *inp, "-filter_complex", f, "-map", "[o]", "-map", "[b]", "-c:v", "libx264",
             "-preset", "veryfast", "-crf", "23", "-maxrate", "5M", "-bufsize", "10M", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", f"out/{k}.mp4")
