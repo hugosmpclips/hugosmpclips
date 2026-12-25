@@ -78,12 +78,14 @@ def prep(vod):
     lach = re.compile(r"(haha|ahah|x+d+|lol|lul|kekw|😂|🤣|💀|ome44|lach|ihh|eww|wtf|omg|oha|waas|digga|junge|neinn|crazy|krass|tuff|cook|aura|was hat er|was ist passiert|rip)", re.I)
     r, h, k = np.zeros(n + 200), np.zeros(n + 200), np.zeros(n + 200)
     F = []
+    from collections import Counter
+    oft = Counter(x.strip().lower() for _, _, x in c)
     for t, u, x in c:
         if u.lower() in BOTS or t >= n:
             continue
         if re.search(r"^!clip|clip (that|das|it)|clippt|clippen|\bclip\b", x, re.I) and "smpclips" not in x:
             k[t] += 1
-        if x.startswith("!") or re.match(r"\W*\d+\W*(m|b|mio|k)?\b", x, re.I) or "http" in x:
+        if x.startswith("!") or re.match(r"\W*\d+\W*(m|b|mio|k)?\b", x, re.I) or "http" in x or (oft[x.strip().lower()] > 40 and not lach.search(x)):
             continue
         F.append((t, x))
         r[t] += 1
@@ -98,7 +100,7 @@ def prep(vod):
     for x in s:
         if all(abs(x[1] - y[1]) > 60 for y in p):
             p.append(x)
-        if len(p) == 26:
+        if len(p) == 32:
             break
     from faster_whisper import WhisperModel
     m = WhisperModel("small", device="cpu", compute_type="int8", cpu_threads=2)
@@ -196,13 +198,16 @@ def build(cfg, only):
         if only and k not in only:
             continue
         d, S, inp, f, m = ass(c, W), c["range"][0], [], "", len(c["segments"])
-        for i, (s, e) in enumerate(c["segments"]):
-            inp += ["-ss", str(round(s - S, 3)), "-t", str(round(e - s, 3)), "-i", f"src/{k}.mp4"]
-            f += f"[{i}:v]setpts=PTS-STARTPTS[v{i}];[{i}:a]asetpts=PTS-STARTPTS,afade=t=in:d=0.03,afade=t=out:st={e - s - .05:.3f}:d=0.05[a{i}];"
         cm, gm = c.get("cam", cam), c.get("game", game)
+        crops = c.get("crops", {})
+        for i, (s, e) in enumerate(c["segments"]):
+            ci, gi = crops.get(str(i), [cm, gm])
+            inp += ["-ss", str(round(s - S, 3)), "-t", str(round(e - s, 3)), "-i", f"src/{k}.mp4"]
+            f += (f"[{i}:v]setpts=PTS-STARTPTS,split[x{i}][y{i}];[x{i}]crop={ci or cm},scale=1080:604:flags=bicubic,pad=1080:710:0:0:0x15101f,setsar=1[p{i}];"
+                  f"[y{i}]crop={gi or gm},scale=1080:1210,setsar=1[g{i}];[p{i}][g{i}]vstack[v{i}];"
+                  f"[{i}:a]asetpts=PTS-STARTPTS,afade=t=in:d=0.03,afade=t=out:st={e - s - .05:.3f}:d=0.05[a{i}];")
         f += "".join(f"[v{i}][a{i}]" for i in range(m)) + (
-            f"concat=n={m}:v=1:a=1[v][a];[v]split[x][y];[x]crop={cm},scale=1080:604:flags=bicubic[c];[y]crop={gm},scale=1080:1210[g];"
-            f"[c]pad=1080:710:0:0:0x15101f[p];[p][g]vstack,ass=src/{k}.ass,format=yuv420p[o];[a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[b]")
+            f"concat=n={m}:v=1:a=1[v][a];[v]ass=src/{k}.ass,format=yuv420p[o];[a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[b]")
         run("ffmpeg", "-v", "error", "-y", "-filter_threads", "2", *inp, "-filter_complex", f, "-map", "[o]", "-map", "[b]", "-c:v", "libx264",
             "-preset", "veryfast", "-crf", "23", "-maxrate", "5M", "-bufsize", "10M", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", f"out/{k}.mp4")
         run("ffmpeg", "-v", "error", "-y", "-i", f"out/{k}.mp4", "-vf", "fps=1/2,scale=200:-1,tile=10x4", "-frames:v", "1", f"out/{k}_check.jpg")
